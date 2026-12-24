@@ -75,7 +75,7 @@ class HostedBusTests(unittest.IsolatedAsyncioTestCase):
         process.poll.return_value = None
         cfg = {
             "bus": {
-                "kind": "nats", "serve": True,
+                "kind": "nats", "serve": True, "network": True,
                 "url": "nats://127.0.0.1:4222",
                 "data_dir": str(data_dir),
             },
@@ -105,6 +105,89 @@ class HostedBusTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(TEST_TOKEN, server_conf)
             self.assertIn("max_payload: 8388608", server_conf)
             self.assertEqual(stat.S_IMODE(conf_path.stat().st_mode), 0o600)
+
+    async def _start(self, bus_cfg: dict):
+        """ensure_server with nats-server faked: returns (result, argv)."""
+        data_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(data_dir))
+        process = Mock(pid=42)
+        process.poll.return_value = None
+        cfg = {"bus": {"kind": "nats", "url": "nats://127.0.0.1:4222",
+                       "data_dir": str(data_dir), **bus_cfg}}
+        with (
+            patch.object(hosting, "_child", None),
+            patch.object(hosting, "bus_open", False),
+            patch.object(hosting, "find_binary", return_value="/test/nats-server"),
+            patch.object(hosting, "ensure_token", return_value=TEST_TOKEN),
+            patch.object(hosting, "reachable", new_callable=AsyncMock,
+                         side_effect=["connection refused", None]),
+            patch.object(hosting, "join_url", new_callable=AsyncMock,
+                         return_value="nats://192.168.1.5:4222"),
+            patch.object(hosting.subprocess, "Popen", return_value=process) as popen,
+        ):
+            result = await hosting.ensure_server(cfg)
+        return result, popen.call_args.args[0]
+
+    async def test_bus_stays_on_this_machine_by_default(self):
+        result, argv = await self._start({})
+        self.assertEqual(argv[argv.index("-a") + 1], "127.0.0.1")
+        self.assertNotIn("0.0.0.0", argv)
+        self.assertIsNone(result, "no join address means no LAN beacon")
+
+    async def test_network_true_opens_the_bus_to_other_machines(self):
+        result, argv = await self._start({"network": True})
+        self.assertEqual(argv[argv.index("-a") + 1], "0.0.0.0")
+        self.assertEqual(result, "nats://192.168.1.5:4222")
+
+    async def test_only_a_real_true_opens_the_bus(self):
+        for value in ("true", "yes", 1):
+            result, argv = await self._start({"network": value})
+            self.assertEqual(argv[argv.index("-a") + 1], "127.0.0.1", value)
+            self.assertIsNone(result, value)
+
+    async def test_an_already_running_bus_is_not_announced_unless_opened(self):
+        cfg = {"bus": {"kind": "nats", "serve": True, "url": "nats://127.0.0.1:4222"}}
+        with (
+            patch.object(hosting, "bus_open", False),
+            patch.object(hosting, "ensure_token", return_value=TEST_TOKEN),
+            patch.object(hosting, "reachable", new_callable=AsyncMock, return_value=None),
+            patch.object(hosting, "_accepts_without_token",
+                         new_callable=AsyncMock, return_value=False),
+            patch.object(hosting, "join_url", new_callable=AsyncMock,
+                         return_value="nats://192.168.1.5:4222"),
+        ):
+            self.assertIsNone(await hosting.ensure_server(cfg))
+            cfg["bus"]["network"] = True
+            self.assertEqual(await hosting.ensure_server(cfg), "nats://192.168.1.5:4222")
+
+    async def _already_running(self, bus_cfg: dict, lan: str, lan_answers: bool):
+        """ensure_server with a bus already up; the LAN address answers or not."""
+        async def reachable(url, timeout=1.0):
+            return None if "127.0.0.1" in url or lan_answers else "refused"
+        cfg = {"bus": {"kind": "nats", "url": "nats://127.0.0.1:4222", **bus_cfg}}
+        with (
+            patch.object(hosting, "bus_open", False),
+            patch.object(hosting, "bus_exposed", False),
+            patch.object(hosting, "ensure_token", return_value=TEST_TOKEN),
+            patch.object(hosting, "reachable", reachable),
+            # The Wi-Fi address is this computer's own, as it is for real.
+            patch("flint.bus.nats_bus._own_addresses", return_value=["192.168.1.5"]),
+            patch.object(hosting, "_accepts_without_token",
+                         new_callable=AsyncMock, return_value=False),
+            patch.object(hosting, "join_url", new_callable=AsyncMock, return_value=lan),
+        ):
+            await hosting.ensure_server(cfg)
+            return hosting.bus_exposed
+
+    async def test_a_leftover_open_bus_is_not_called_private(self):
+        lan = "nats://192.168.1.5:4222"
+        with self.assertLogs("flint.bus", level="WARNING") as logs:
+            self.assertTrue(await self._already_running({}, lan, True))
+        self.assertIn("other devices can reach it", logs.output[0])
+        self.assertFalse(await self._already_running({}, lan, False))
+        self.assertFalse(await self._already_running({"network": True}, lan, True))
+        # Off Wi-Fi this computer's own address is loopback: nothing is exposed.
+        self.assertFalse(await self._already_running({}, "nats://127.0.0.1:4222", True))
 
     async def test_existing_open_bus_is_flagged_and_warned_about(self):
         cfg = {

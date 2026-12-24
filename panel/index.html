@@ -2443,12 +2443,20 @@
       box.innerHTML = `<div class="hint">This desktop runs with <code>[bus] kind = "local"</code>, which is single-machine only. Set <code>kind = "nats"</code> in its config and restart to let other machines join.</div>`;
       return;
     }
-    const url = bus.join_url, port = url ? url.split(":").pop() : "4222";
-    const token = bus.join_token || "";
-    const pinned = bus.wsl && !bus.wsl.auto_works;
     const openWarning = bus.open
       ? `<div class="warnbox"><b>The network has no password.</b> Stop the existing nats-server and restart Flint so he can start a protected bus.</div>`
       : "";
+    if (!bus.network && bus.exposed) {
+      box.innerHTML = `${openWarning}<div class="warnbox"><b>Other devices can reach his machine network.</b> It should stay on this PC, but an older nats-server is still running and listens to the whole Wi-Fi. Stop it and restart Flint.</div>`;
+      return;
+    }
+    if (!bus.network) {
+      box.innerHTML = `${openWarning}<div class="hint">Other machines can't join: Flint keeps his machine network on this PC, so nothing else on the Wi-Fi can see it or give him work. To let a laptop or Pi join, add <code>network = true</code> under <code>[bus]</code> in his config and restart him.</div>`;
+      return;
+    }
+    const url = bus.join_url, port = url ? url.split(":").pop() : "4222";
+    const token = bus.join_token || "";
+    const pinned = bus.wsl && !bus.wsl.auto_works;
     const joinCommands = url && token
       ? `<div class="hint">Join with either command:</div>
       <pre>python run_node.py --bus ${esc(url)} --token ${esc(token)}
@@ -2457,7 +2465,7 @@ join.bat ${esc(url)} ${esc(token)}</pre>
       : "";
     box.innerHTML = `${renderDoor(bus.wsl)}
       <div class="hint">On the laptop (or any other machine), once:</div>
-      <pre>git clone https://github.com/Micron2005/Alfred.git
+      <pre>git clone https://github.com/Micron2005/Alfred.git Flint
 cd Flint &amp;&amp; ./install.sh worker</pre>
       ${openWarning}
       ${joinCommands}

@@ -314,6 +314,7 @@ class Bridge:
         self.join_url: str | None = None   # how other machines reach the bus
         self.join_token: str | None = None
         self.bus_open = False
+        self.bus_exposed = False
         self._door: dict | None = None      # WSL: is Windows forwarding the bus port?
         self._door_at = 0.0
         self._voice_status_cache: dict | None = None
@@ -603,9 +604,11 @@ class Bridge:
                 "pending_actions": self.flint.state.pending_actions(),
                 "bus": {
                     "kind": self.flint.cfg["bus"]["kind"],
+                    "network": hosting.open_to_network(self.flint.cfg),
                     "join_url": self.join_url,
                     "join_token": self.join_token,
                     "open": self.bus_open,
+                    "exposed": self.bus_exposed,
                     "wsl": await self.door(),
                 },
                 "eyes": self.flint.sight.status(),
@@ -1585,6 +1588,7 @@ async def main(
     bridge.join_url = join_url
     bridge.join_token = load_token(cfg)
     bridge.bus_open = hosting.bus_open
+    bridge.bus_exposed = hosting.bus_exposed
     if args.project:
         bridge.default_project = args.project
         flint.active_project = args.project

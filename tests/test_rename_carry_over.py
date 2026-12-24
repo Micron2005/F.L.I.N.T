@@ -28,8 +28,34 @@ class CarryOverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             home = Path(home)
             (home / ".alfred").mkdir(); (home / ".flint").mkdir()
+            (home / ".flint" / "state.db").write_text("mine")
             self.assertEqual(flint.carry_over_home(home), "both")
             self.assertTrue((home / ".alfred").exists())
+
+    def test_a_nearly_empty_new_folder_does_not_hide_his_saved_data(self):
+        # Running the tests makes ~/.flint with just an id and empty folders.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".alfred").mkdir()
+            (home / ".alfred" / "state.db").write_text("saved")
+            (home / ".alfred" / "node_id").write_text("node-old")
+            (home / ".flint" / "artifacts").mkdir(parents=True)
+            (home / ".flint" / "node_id").write_text("node-new")
+            self.assertEqual(flint.carry_over_home(home), "moved")
+            self.assertEqual((home / ".flint" / "state.db").read_text(), "saved")
+            self.assertEqual((home / ".flint" / "node_id").read_text(), "node-old")
+            self.assertFalse((home / ".alfred").exists())
+
+    def test_a_new_folder_with_anything_real_in_it_is_never_touched(self):
+        for real in ("state.db", "artifacts/letter.txt", "bus_token"):
+            with tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                (home / ".alfred").mkdir()
+                (home / ".flint" / "artifacts").mkdir(parents=True)
+                (home / ".flint" / real).write_text("mine")
+                self.assertEqual(flint.carry_over_home(home), "both", real)
+                self.assertEqual((home / ".flint" / real).read_text(), "mine")
+                self.assertTrue((home / ".alfred").exists())
 
     def test_failed_move_stops_instead_of_starting_empty(self):
         with tempfile.TemporaryDirectory() as home:

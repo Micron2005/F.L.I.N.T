@@ -20,24 +20,44 @@ def carry_over_settings(environ=os.environ) -> list[str]:
     return carried
 
 
+def _only_leftovers(folder: Path) -> bool:
+    """True when a data folder holds nothing but his machine id and empty
+    folders, which is what running the tests leaves behind."""
+    return folder.is_dir() and not folder.is_symlink() and all(
+        path.name == "node_id" and path.parent == folder
+        or path.is_dir() and not path.is_symlink()
+        for path in folder.rglob("*"))
+
+
+def _clear_leftovers(folder: Path) -> None:
+    """Remove such a folder. rmdir refuses anything that isn't empty."""
+    (folder / "node_id").unlink(missing_ok=True)
+    for path in sorted(folder.rglob("*"), reverse=True):
+        path.rmdir()
+    folder.rmdir()
+
+
 def carry_over_home(home: Path | None = None) -> str:
     """Move his saved data from ~/.alfred to ~/.flint, once. Returns what
-    happened: "moved", "nothing", or "both" (both exist: ~/.flint is used,
-    ~/.alfred is left alone). If the move fails he stops instead of
+    happened: "moved", "nothing", or "both" (both hold data: ~/.flint is
+    used, ~/.alfred is left alone). A ~/.flint with nothing real in it
+    doesn't count. If the move fails he stops instead of
     starting with nothing, so no saved data is ever silently left behind."""
     home = Path(home or Path.home())
     old, new = home / ".alfred", home / ".flint"
     if not old.exists():
         return "nothing"
-    if new.exists():
+    if new.exists() and not _only_leftovers(new):
         return "both"
     try:
+        if new.exists():
+            _clear_leftovers(new)
         old.rename(new)
     except OSError as exc:
         raise SystemExit(
             f"Flint keeps his saved data in {new}, but couldn't move it there "
             f"from {old} ({exc}). Close anything still using {old}, then start "
-            "him again. Nothing has been changed.") from exc
+            "him again. His saved data has not been changed.") from exc
     return "moved"
 
 
