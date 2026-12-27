@@ -42,6 +42,7 @@ from flint.core import self_review as review
 from flint.core.self_review import SelfReview
 from flint.core.hands import Hands
 from flint.core.memory import Memory, fact_line
+from flint.core.phone_talk import PHONE_STYLE
 from flint.core.presence import Presence
 from flint.core.sight import Sight
 from flint.core.state import State
@@ -2558,6 +2559,8 @@ class Flint:
             )
         if via == "voice":
             prompt += "\n\n" + VOICE_STYLE
+        elif via == "phone":
+            prompt += "\n\n" + PHONE_STYLE
         cfg = self.cfg
         if self.quantum_on:
             # Last, not first: what comes before stays in the prompt cache.

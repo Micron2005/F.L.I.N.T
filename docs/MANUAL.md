@@ -130,6 +130,42 @@ runs in: misspelled words get a red underline, and clicking one shows
 suggestions and “add to my words”. It runs locally; install it with
 `pip install pyspellchecker`.
 
+## Call Flint (his phone line)
+
+You can ring him from any phone. Twilio turns speech into text and his text
+into speech (Conversation Relay); the thinking is still done by the model on
+this PC. Twilio therefore handles the words of a call, though not his memory.
+
+**What a caller can do is talk.** No call, not even yours, can open, send,
+delete, approve or change anything. A stranger gets his company and nothing
+about you: their call never sees your memory or projects, and is never saved.
+To be yourself on the phone you need both your own number and your code, typed
+on the keypad and followed by `#` (`*` starts it again). Then he knows your
+projects and memory, the call joins your conversation, and “remind me to …”
+leaves a note he brings up at the PC. Three wrong codes end the tries for that
+call, six from your number end them for an hour. Talking over him stops him.
+
+Setting it up, once:
+
+1. `pip install websockets`
+2. In the Twilio Console, accept the AI features terms (Voice → Settings →
+   Privacy & Security) and get a number. Calls cost money: $0.07 a minute for
+   Conversation Relay (December 2026) plus the call itself. A trial account
+   only takes calls from numbers you have verified with Twilio.
+3. Start a tunnel: `cloudflared tunnel --url http://127.0.0.1:8750`. It prints
+   an `https://….trycloudflare.com` address, which changes each time it starts;
+   a named tunnel keeps one address.
+4. `python -m flint.phone --setup` asks for that address, your Twilio Auth
+   Token, your number and a code. They stay in `~/.flint/phone.json`, which his
+   file tools can't read; the code is kept only as a hash.
+5. Paste what it prints into a TwiML Bin, and point your number's voice
+   setting at the bin. `python -m flint.phone --twiml` shows it again.
+
+Then start him with `python run_server.py --phone` (add your usual options).
+The line listens only on this PC, port 8750, and refuses any connection that
+Twilio hasn't signed. The tunnel leads to that port alone, never to his page.
+Guests get 8 minutes a call and 40 calls a day.
+
 ## Other machines (the Zenbook, a Pi, a spare laptop)
 
 The machine running Flint's brain hosts the bus (`nats-server`, installed by

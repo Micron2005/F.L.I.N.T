@@ -37,5 +37,8 @@ pyspellchecker>=0.8
 # Google Docs on the Zenbook: pip install google-auth-oauthlib
 google-auth-oauthlib>=1.2
 
+# Optional: his phone line (flint/phone.py), only where run_server.py --phone runs
+websockets>=14
+
 # Optional: Flint's own app window on the brain
 pywebview>=5.0

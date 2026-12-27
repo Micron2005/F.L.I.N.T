@@ -81,11 +81,11 @@ from flint.contracts import Assignment
 from flint.core.flint import REPLY_SINK
 from flint.voice import kokoro_ready, piper_command, set_hearing_words, set_speaking_voice
 from flint.core.cat import CatError
-from flint.core import hands as hands_core
+from flint.core import hands as hands_core, phone_talk
 from flint.core.flint import Flint
 from flint.worker.runtime import WorkerRuntime
 from flint.worker.handlers.files import is_protected_path
-from flint import doctor, wsl
+from flint import doctor, phone, wsl
 from flint.speech_text import speakable, split_spoken
 
 log = logging.getLogger("flint.server")
@@ -175,6 +175,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="open Flint in an app window instead of a browser tab")
     ap.add_argument("--sphere", action="store_true",
                     help="with --window: start as the floating sphere instead of the big window")
+    ap.add_argument("--phone", action="store_true",
+                    help="answer his phone line too (first: python -m flint.phone --setup)")
     ap.add_argument("--doctor", action="store_true",
                     help="check Ollama, models, port, audio and optional parts, then exit")
     return ap.parse_args(argv)
@@ -491,6 +493,21 @@ class Bridge:
                 and self.flint.active_project != self.default_project):
             self.default_project = self.flint.active_project
         return reply
+
+    async def phone_talk(self, said: str, history: list, owner: bool, on_sentence) -> str:
+        """A caller's turn. It waits its turn like any other conversation, and
+        goes to phone_talk, never to converse(): a call can't act."""
+        async with self._talk_lock:
+            token = REPLY_SINK.set(_SentenceSink(on_sentence, asyncio.current_task()))
+            try:
+                return await phone_talk.reply(
+                    self.flint, said, history, owner=owner,
+                    project_id=self.default_project, on_sentence=on_sentence)
+            finally:
+                REPLY_SINK.reset(token)
+
+    def phone_remember(self, said: str, heard: str, at: float) -> None:
+        phone_talk.remember(self.flint, said, heard, at, self.default_project)
 
     def speech_available(self) -> set[str]:
         async def _caps() -> set[str]:
@@ -1586,6 +1603,16 @@ class _SentenceSink:
         return self.emit(text)
 
 
+async def open_phone_line(bridge: Bridge, port: int = phone.PORT) -> phone.PhoneLine | None:
+    line = phone.PhoneLine(phone.load_settings(), bridge.phone_talk, bridge.phone_remember)
+    try:
+        log.info("his phone line is open on 127.0.0.1:%d", await line.open(port))
+        return line
+    except (OSError, RuntimeError) as exc:
+        log.error("his phone line stays closed: %s", exc)   # the rest of him works without it
+        return None
+
+
 async def main(
     args: argparse.Namespace | None = None,
     *,
@@ -1668,6 +1695,8 @@ async def main(
     if cfg["worker"]["capabilities"]:
         background.append(asyncio.create_task(WorkerRuntime(bus, cfg).run()))
 
+    line = await open_phone_line(bridge) if args.phone else None
+
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(bridge))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     page_host = (
@@ -1710,6 +1739,8 @@ async def main(
                 CONTROL_TOKEN_FILE.unlink()
         except (OSError, IndexError):
             pass
+        if line:
+            await line.close()
         for task in background:
             task.cancel()
         await bus.close()
