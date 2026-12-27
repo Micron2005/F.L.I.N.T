@@ -99,6 +99,21 @@ class Settings(unittest.TestCase):
         self.assertEqual("any", relay.get("welcomeGreetingInterruptible"))
         self.assertEqual("true", relay.get("dtmfDetection"))
 
+    def test_he_speaks_as_james_unless_told_otherwise(self):
+        for voice, wanted in ((None, "james"), ("george", "george"), ("nobody", "james")):
+            relay = ElementTree.fromstring(
+                phone.twiml(URL, voice=voice).split("\n", 1)[1]).find("Connect/ConversationRelay")
+            self.assertEqual("ElevenLabs", relay.get("ttsProvider"))
+            self.assertEqual(phone.VOICES[wanted], relay.get("voice"))
+
+    def test_changing_the_voice_keeps_the_rest_and_saves_no_outside_token(self):
+        phone.save_settings({"public_url": URL, "code": "x"})
+        with patch.dict("os.environ", TWILIO_AUTH_TOKEN="from-outside"):
+            phone.set_voice("george")
+            self.assertEqual("from-outside", phone.load_settings()["auth_token"])
+        self.assertEqual({"public_url": URL, "code": "x", "voice": "george"},
+                         json.loads(self.path.read_text(encoding="utf-8")))
+
     def test_the_line_stays_shut_until_it_is_set_up(self):
         for settings in ({}, {"auth_token": TOKEN}, {"public_url": URL},
                          {"auth_token": TOKEN, "public_url": "ws://x.test"}):

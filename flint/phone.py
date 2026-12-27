@@ -46,6 +46,11 @@ PORT = 8750
 SETTINGS_FILE = Path("~/.flint/phone.json")
 GREETING = "Hello, this is Flint, an A I assistant. Go ahead."
 
+# ElevenLabs voices, spoken by Twilio. James, an English butler, is his voice;
+# George is one of ElevenLabs' own, for when Twilio won't take James.
+VOICES = {"james": "xru6qZB94sJdkyqP12qN-v4", "george": "JBFqnCBsd6RMkjVDRZzb-v4"}
+VOICE = "james"
+
 MAX_CALLS = 3               # at once
 GUEST_CALL_S = 8 * 60       # Twilio's trial cuts calls at ten minutes anyway
 OWNER_CALL_S = 30 * 60
@@ -69,12 +74,16 @@ CANT_THINK = "I'm sorry, I can't get my thoughts together just now. Please try a
 
 # ---- settings: one private file, never in the repository ------------------
 
-def load_settings(path: Path | None = None) -> dict:
+def _saved(path: Path | None = None) -> dict:
     try:
         data = json.loads((path or SETTINGS_FILE).expanduser().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    data = data if isinstance(data, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def load_settings(path: Path | None = None) -> dict:
+    data = _saved(path)
     token = os.environ.get("TWILIO_AUTH_TOKEN")
     return {**data, "auth_token": token} if token else data
 
@@ -85,6 +94,10 @@ def save_settings(settings: dict, path: Path | None = None) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         json.dump(settings, out, indent=1)
+
+
+def set_voice(name: str) -> None:
+    save_settings({**_saved(), "voice": name})   # not a token that came from outside the file
 
 
 def missing(settings: dict) -> str | None:
@@ -136,12 +149,13 @@ def genuine(token: str | None, public_url: str, given: str | None) -> bool:
                 for scheme in ("wss", "https")])
 
 
-def twiml(public_url: str, greeting: str = GREETING) -> str:
+def twiml(public_url: str, greeting: str = GREETING, voice: str | None = None) -> str:
     """What to paste into a TwiML Bin. Anything the caller says stops him."""
     settings = {
         "url": public_url, "welcomeGreeting": greeting, "interruptible": "any",
         "welcomeGreetingInterruptible": "any", "dtmfDetection": "true",
         "reportInputDuringAgentSpeech": "any",
+        "ttsProvider": "ElevenLabs", "voice": VOICES.get(voice or VOICE, VOICES[VOICE]),
     }
     inside = " ".join(f"{k}={quoteattr(v)}" for k, v in settings.items())
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Connect>\n'
@@ -439,7 +453,7 @@ def setup(ask=input, ask_secret=getpass.getpass) -> str:
         settings.update(owner_number=number, code=hash_code(code))
     save_settings(settings)
     return ("Saved. Paste this into a TwiML Bin in the Twilio Console and point your "
-            f"number at it:\n\n{twiml(settings['public_url'])}")
+            f"number at it:\n\n{twiml(settings['public_url'], voice=settings.get('voice'))}")
 
 
 if __name__ == "__main__":
@@ -448,11 +462,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Set up the phone line to Flint.")
     parser.add_argument("--setup", action="store_true", help="save the address, token, number and code")
     parser.add_argument("--twiml", action="store_true", help="show what to paste into Twilio")
+    parser.add_argument("--voice", choices=sorted(VOICES),
+                        help="change his phone voice, and show what to paste into Twilio")
     args = parser.parse_args()
     if args.setup:
         print(setup())
-    elif args.twiml:
-        problem = missing(load_settings())
-        print(f"Not yet: {problem}." if problem else twiml(load_settings()["public_url"]))
+    elif args.twiml or args.voice:
+        if args.voice:
+            set_voice(args.voice)
+        settings = load_settings()
+        problem = missing(settings)
+        print(f"Not yet: {problem}." if problem
+              else twiml(settings["public_url"], voice=settings.get("voice")))
     else:
         parser.print_help()

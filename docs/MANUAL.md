@@ -161,6 +161,11 @@ Setting it up, once:
 5. Paste what it prints into a TwiML Bin, and point your number's voice
    setting at the bin. `python -m flint.phone --twiml` shows it again.
 
+His phone voice is James, an English butler from ElevenLabs. If Twilio turns
+him down (the call fails or is silent, with error 64101 or 64112 in the
+Twilio Console), `python -m flint.phone --voice george` switches to a
+standard British voice; paste what it prints into the bin again.
+
 Then start him with `python run_server.py --phone` (add your usual options).
 The line listens only on this PC, port 8750, and refuses any connection that
 Twilio hasn't signed. The tunnel leads to that port alone, never to his page.
