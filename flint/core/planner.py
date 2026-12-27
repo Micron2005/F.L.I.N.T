@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from pathlib import Path
 
 from flint import llm
 from flint.contracts import Task, TaskResult, WorkerAdvert
@@ -275,7 +276,8 @@ def _build(
             prompt=prompt_text,
             project_id=project_id,
             inputs=inputs,
-            timeout_s=_int(entry.get("timeout_s"), 300, 30, 3600),
+            timeout_s=_int(entry.get("timeout_s"), 300,
+                           _LEAST_TIMEOUT_S.get(capability, 30), 3600),
         )
         machine = entry.get("machine")
         if isinstance(machine, str) and machine.strip():
@@ -312,9 +314,28 @@ def _build(
             by_ref[str(d)].id for d in deps if str(d) in by_ref and str(d) != ref
         ]
 
+    # A test of the code this plan writes, with nowhere real to run: it has to
+    # wait for that code. Small planners forget the link or invent a folder.
+    writes = [t for t in by_ref.values() if t.capability == "code.write"]
+    for task in by_ref.values():
+        folder = task.inputs.get("workdir")
+        if (task.capability == "code.test" and not task.depends_on and len(writes) == 1
+                and task.id not in writes[0].depends_on
+                and not (folder and Path(str(folder)).expanduser().is_dir())):
+            task.depends_on = [writes[0].id]
+
     if len(by_ref) > 12:
         rejected.append("more than 12 tasks; consolidate into fewer, larger ones")
     return list(by_ref.values()), rejected
+
+
+# Jobs where a model does the writing. The planner is itself a small model and
+# often picked 30 s, which a laptop without a graphics card can't meet: the job
+# was cut off, started over and cut off again.
+_LEAST_TIMEOUT_S = {
+    "code.write": 1800, "docs.write": 600, "calc.engineering": 600,
+    "research.web": 600, "research.document": 600, "email.draft": 600,
+}
 
 
 def _int(value, default: int, low: int, high: int) -> int:

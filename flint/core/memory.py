@@ -11,6 +11,28 @@ from flint.core.state import State, _search_terms
 
 _OPEN_TTL_S = 3 * 60 * 60
 _PREFIX = re.compile(r"^flint[,:]?\s*", re.IGNORECASE)
+# "Remember that the shop averages 40 cars a week": a fact he was told to keep.
+# "Remember that time we...", "remember to call Bob" and longer requests with
+# more than one sentence are something else and go the usual way.
+_REMEMBER_RE = re.compile(
+    r"(?:please\s+|(?:can|could|will|would)\s+you\s+(?:please\s+)?)?"
+    r"(?:remember|don['’]?t\s+forget)\s+"
+    r"(?:that\s+(?!(?:time|day|night|one|song|guy|thing)\b)"
+    r"|(?=(?:i|i['’]m|we|we['’]re)\s|(?:my|our)\s.+\s(?:is|are|was|has|have)\s))"
+    r"(?P<fact>[^\s.!?]+\s(?:[^\n.!?]|[.!?](?!\s))+)",
+    re.IGNORECASE,
+)
+
+
+def _name(fact: str) -> str:
+    """What a fact he was told word for word is filed under. Every word counts,
+    so "order 12 is Bob's" never replaces "order 13 is Bob's"."""
+    return "_".join(re.findall(r"\w+", fact.casefold()))[:120]
+
+
+def fact_line(key: str, value: str) -> str:
+    """"name: Bob", or just the fact when its name is the same words again."""
+    return value if key == _name(value) else f"{key}: {value}"
 
 
 class Memory:
@@ -146,7 +168,7 @@ class Memory:
             lines = ["Here's what I know about you:"]
             for fact in facts:
                 guess = " (my guess)" if fact["confidence"] == "inferred" else ""
-                lines.append(f"- {fact['key']}: {fact['value']}{guess}")
+                lines.append(f"- {fact_line(fact['key'], fact['value'])}{guess}")
         else:
             lines = ["Not much yet. Tell me about yourself and I'll remember it."]
         if style_facts:
@@ -285,6 +307,12 @@ class Memory:
                     source=message, subject="style", confidence="stated",
                 )
             return "Fair, that came out stiff. I'll talk to you more like I actually would."
+
+        match = _REMEMBER_RE.fullmatch(text)
+        if match and len(match.group("fact")) < 200:
+            fact = match.group("fact").strip()
+            self.state.learn(_name(fact), fact, source=message[:200], confidence="stated")
+            return "Got it, I'll remember that."
 
         match = re.fullmatch(
             r"(?:remember (?:this|that)|inside joke)\s*:\s*(.+)",
