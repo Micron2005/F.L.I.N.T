@@ -15,7 +15,9 @@ The rules, in the order they are enforced:
 3. Every caller is a guest until the owner's own number *and* the code on the
    keypad have both been given. Caller ID alone can be faked. The code is
    never spoken, logged or shown to the model.
-4. Guest calls are limited in length and number: they cost the owner money.
+4. A demo code, if there is one, lets anyone play a made-up owner. It opens
+   nothing real, and to every rule here that caller is still a guest.
+5. Guest calls are limited in length and number: they cost the owner money.
 
 Set up with `python -m flint.phone --setup`; start with `run_server.py --phone`.
 """
@@ -45,6 +47,8 @@ log = logging.getLogger("flint.phone")
 PORT = 8750
 SETTINGS_FILE = Path("~/.flint/phone.json")
 GREETING = "Hello, this is Flint, an A I assistant. Go ahead."
+DEMO_GREETING = ("Hello, this is Flint, an A I assistant. If you have a demo code, key it in, "
+                 "then press pound. Or just talk to me.")
 
 # ElevenLabs voices, spoken by Twilio. James, an English butler, is his voice;
 # George is one of ElevenLabs' own, for when Twilio won't take James.
@@ -66,6 +70,8 @@ MAX_SAID = 1000
 THINKING = "One moment."
 WRONG_CODE = "That isn't right."
 RIGHT_CODE = "Good to hear from you. What do you need?"
+DEMO_OPEN = ("That's the demo. For this call you're Sam, a made-up maker with three projects. "
+             "Ask me what's next on the greenhouse monitor, or tell me to remind you of something.")
 BUSY = "I'm sorry, the line is busy. Please try again later."
 TIME_UP = "I'm afraid that's all the time I have on the phone. Goodbye."
 QUIET = "I can't hear anyone, so I'll hang up. Goodbye."
@@ -98,6 +104,17 @@ def save_settings(settings: dict, path: Path | None = None) -> None:
 
 def set_voice(name: str) -> None:
     save_settings({**_saved(), "voice": name})   # not a token that came from outside the file
+
+
+def set_demo(on: bool) -> None:
+    """The demo code is meant to be given out, so it is kept as it is, not as a hash."""
+    settings = _saved()
+    code = settings.pop("demo_code", None)
+    if on:
+        while not code or right_code(code, settings.get("code")):    # never his own
+            code = f"{secrets.randbelow(10**6):06d}"
+        settings["demo_code"] = code
+    save_settings(settings)
 
 
 def missing(settings: dict) -> str | None:
@@ -162,6 +179,11 @@ def twiml(public_url: str, greeting: str = GREETING, voice: str | None = None) -
             f"    <ConversationRelay {inside} />\n  </Connect>\n</Response>")
 
 
+def to_paste(settings: dict) -> str:
+    return twiml(settings["public_url"], DEMO_GREETING if settings.get("demo_code") else GREETING,
+                 settings.get("voice"))
+
+
 # ---- one call ----------------------------------------------------------------
 
 class Call:
@@ -169,6 +191,7 @@ class Call:
         self.line, self.ws = line, ws
         self.number = ""
         self.owner = False
+        self.talk = line.talk                # a demo has its own
         self.digits, self.tries = "", 0
         self.history: list[tuple[str, str]] = []
         self.turn: dict | None = None        # the exchange still in the air
@@ -248,12 +271,14 @@ class Call:
             code, self.digits = self.digits, ""
             self.hush()
             self.tries += 1
-            if self.tries <= CODE_TRIES and await self.line.check_code(self.number, code):
+            who = await self.line.check_code(self.number, code) if self.tries <= CODE_TRIES else None
+            if who:
                 self._settle()
                 # What was said before the code was said by a stranger.
-                self.owner, self.history = True, []
-                log.info("the owner is on the line")
-                await self.say(RIGHT_CODE)
+                self.owner, self.history = who == "owner", []
+                self.talk = self.line.talk if self.owner else self.line.demo()
+                log.info("the owner is on the line" if self.owner else "a demo has started")
+                await self.say(RIGHT_CODE if self.owner else DEMO_OPEN)
             else:
                 # The same words whatever was wrong, so a stranger learns nothing.
                 await self.say(WRONG_CODE)
@@ -303,7 +328,7 @@ class Call:
 
         async def think() -> None:
             try:
-                await self.line.talk(turn["said"], list(self.history), turn["owner"], on_sentence)
+                await self.talk(turn["said"], list(self.history), turn["owner"], on_sentence)
             finally:
                 loop.call_soon(pieces.put_nowait, None)
 
@@ -354,11 +379,12 @@ class Call:
 # ---- the line ------------------------------------------------------------------
 
 class PhoneLine:
-    """`talk(said, history, owner, on_sentence)` is his brain, and
-    `remember(said, reply, at)` keeps the owner's side of a call."""
+    """`talk(said, history, owner, on_sentence)` is his brain,
+    `remember(said, reply, at)` keeps the owner's side of a call, and `demo()`
+    gives a `talk` that knows only a made-up owner."""
 
-    def __init__(self, settings: dict, talk, remember) -> None:
-        self.settings, self.talk, self.remember = settings, talk, remember
+    def __init__(self, settings: dict, talk, remember, demo=None) -> None:
+        self.settings, self.talk, self.remember, self.demo = settings, talk, remember, demo
         self.calls: set[Call] = set()
         self.guest_calls: list[float] = []
         self.failed: list[float] = []
@@ -379,20 +405,23 @@ class PhoneLine:
             self.guest_calls.append(now)
         return None
 
-    async def check_code(self, number: str, code: str) -> bool:
+    async def check_code(self, number: str, code: str) -> str | None:
+        """Whose code it is: "owner", "demo" or None."""
+        if self.demo and hmac.compare_digest(code, str(self.settings.get("demo_code") or "")):
+            return "demo"
         now = time.time()
         self.failed = [t for t in self.failed if now - t < 3600]
         if len(self.failed) >= CODE_TRIES_AN_HOUR:
-            return False
+            return None
         # Both are always checked, so the time taken gives nothing away.
         right = await asyncio.to_thread(right_code, code, self.settings.get("code"))
         his_number = same_number(number, self.settings.get("owner_number"))
         if right and his_number:
             self.failed = []
-            return True
+            return "owner"
         if his_number:       # no other number can get in, so it can't lock him out either
             self.failed.append(now)
-        return False
+        return None
 
     def _only_twilio(self, connection, request):
         url = self.settings["public_url"]
@@ -450,10 +479,12 @@ def setup(ask=input, ask_secret=getpass.getpass) -> str:
         code = ask_secret("Choose a keypad code, 6 to 12 digits (hidden): ").strip()
         if not re.fullmatch(r"[0-9]{6,12}", code) or code != ask_secret("Same code again: ").strip():
             return "Nothing saved: the code must be 6 to 12 digits, typed the same twice."
+        if code == settings.get("demo_code"):
+            return "Nothing saved: that's the demo code, which other people have. Choose another."
         settings.update(owner_number=number, code=hash_code(code))
     save_settings(settings)
     return ("Saved. Paste this into a TwiML Bin in the Twilio Console and point your "
-            f"number at it:\n\n{twiml(settings['public_url'], voice=settings.get('voice'))}")
+            f"number at it:\n\n{to_paste(settings)}")
 
 
 if __name__ == "__main__":
@@ -464,15 +495,21 @@ if __name__ == "__main__":
     parser.add_argument("--twiml", action="store_true", help="show what to paste into Twilio")
     parser.add_argument("--voice", choices=sorted(VOICES),
                         help="change his phone voice, and show what to paste into Twilio")
+    parser.add_argument("--demo", choices=("on", "off"),
+                        help="a code anyone can use to try him with a made-up owner's projects")
     args = parser.parse_args()
     if args.setup:
         print(setup())
-    elif args.twiml or args.voice:
+    elif args.twiml or args.voice or args.demo:
         if args.voice:
             set_voice(args.voice)
+        if args.demo:
+            set_demo(args.demo == "on")
         settings = load_settings()
+        if args.demo == "on":
+            print(f"Demo code: {settings['demo_code']}\nRestart Flint, and paste this into Twilio again:\n")
         problem = missing(settings)
         print(f"Not yet: {problem}." if problem
-              else twiml(settings["public_url"], voice=settings.get("voice")))
+              else to_paste(settings))
     else:
         parser.print_help()

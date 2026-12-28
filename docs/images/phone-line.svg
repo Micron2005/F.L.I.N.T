@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 700" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="t">How a phone call reaches Flint</title>
+  <desc id="d">A caller rings a Twilio number. Twilio Conversation Relay turns speech into text and sends it over a signed WebSocket, through a Cloudflare tunnel, to the phone line on the owner's PC. The phone line passes it to a talk-only module, which asks a local language model. Memory and projects are reachable only for the verified owner. A call has no path to hands, files, machines or approvals.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#d9b36c"/></marker>
+  </defs>
+  <rect width="1400" height="700" fill="#0d0c0b"/>
+  <text x="40" y="62" fill="#f2e9d8" font-size="30" font-weight="600">How a phone call reaches Flint</text>
+  <text x="40" y="94" fill="#b3a893" font-size="18">Twilio handles the voice. The thinking stays on the owner's own PC.</text>
+
+  <rect x="640" y="130" width="720" height="530" rx="16" fill="#151311" stroke="#5c4d33" stroke-width="1.5"/>
+  <text x="664" y="166" fill="#d9b36c" font-size="18" font-weight="600">The owner's PC</text>
+
+  <g fill="#1f1b17" stroke="#8a7146" stroke-width="1.5">
+    <rect x="40" y="230" width="140" height="130" rx="12"/>
+    <rect x="270" y="190" width="240" height="210" rx="12"/>
+    <rect x="664" y="190" width="300" height="210" rx="12"/>
+    <rect x="1064" y="190" width="272" height="210" rx="12"/>
+    <rect x="664" y="500" width="300" height="130" rx="12"/>
+  </g>
+  <rect x="1064" y="500" width="272" height="130" rx="12" fill="#17110f" stroke="#a0523d" stroke-width="1.5" stroke-dasharray="7 6"/>
+
+  <g fill="#f2e9d8" font-size="20" font-weight="600">
+    <text x="110" y="290" text-anchor="middle">Caller</text>
+    <text x="290" y="226">Twilio</text>
+    <text x="684" y="226">Phone line</text>
+    <text x="1084" y="226">Talk-only brain</text>
+    <text x="684" y="536">Memory and projects</text>
+    <text x="1084" y="536">No path from a call</text>
+  </g>
+  <g fill="#cfc4ae" font-size="17">
+    <text x="110" y="318" text-anchor="middle">any phone</text>
+    <text x="290" y="260">Conversation Relay</text>
+    <text x="290" y="290">Speech to text</text>
+    <text x="290" y="320">Text to speech</text>
+    <text x="290" y="350">Hears interruptions</text>
+    <text x="290" y="380">Reads the keypad</text>
+    <text x="684" y="260">Checks Twilio's signature</text>
+    <text x="684" y="290">Guest, or owner with a code?</text>
+    <text x="684" y="320">Stops when talked over</text>
+    <text x="684" y="350">Limits calls and length</text>
+    <text x="684" y="380" fill="#9c917c">flint/phone.py</text>
+    <text x="1084" y="260">Short spoken answers,</text>
+    <text x="1084" y="284">a sentence at a time</text>
+    <text x="1084" y="320">Local model through Ollama</text>
+    <text x="1084" y="380" fill="#9c917c">flint/core/phone_talk.py</text>
+    <text x="684" y="568">Only for the owner, after their</text>
+    <text x="684" y="592">number and keypad code</text>
+    <text x="1084" y="568">Mouse and keyboard, files,</text>
+    <text x="1084" y="592">other machines, approvals</text>
+  </g>
+
+  <g stroke="#d9b36c" stroke-width="2" fill="none" marker-end="url(#a)" marker-start="url(#a)">
+    <path d="M184 295H266"/>
+    <path d="M514 295H660"/>
+    <path d="M968 295H1060"/>
+  </g>
+  <path d="M1110 404V452H814V496" stroke="#d9b36c" stroke-width="2" fill="none" marker-end="url(#a)" marker-start="url(#a)"/>
+  <path d="M1270 404V496" stroke="#a0523d" stroke-width="2" stroke-dasharray="7 6" fill="none"/>
+  <path d="M1260 440l20 20m0-20l-20 20" stroke="#e07a5f" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#b3a893" font-size="16" text-anchor="middle">
+    <text x="225" y="280">call</text>
+    <text x="575" y="250">signed</text>
+    <text x="575" y="272">WebSocket</text>
+    <text x="575" y="322">Cloudflare</text>
+    <text x="575" y="344">tunnel</text>
+    <text x="1014" y="280">text</text>
+    <text x="960" y="443">owner only</text>
+  </g>
+</svg>

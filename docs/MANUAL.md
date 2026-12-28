@@ -142,7 +142,8 @@ about you: their call never sees your memory or projects, and is never saved.
 To be yourself on the phone you need both your own number and your code, typed
 on the keypad and followed by `#` (`*` starts it again). Then he knows your
 projects and memory, the call joins your conversation, and “remind me to …”
-leaves a note he brings up at the PC. Three wrong codes end the tries for that
+leaves a note he brings up at the PC; ask what you've noted and he reads it
+back. Three wrong codes end the tries for that
 call, six from your number end them for an hour. Talking over him stops him.
 
 Setting it up, once:
@@ -150,8 +151,8 @@ Setting it up, once:
 1. `pip install websockets`
 2. In the Twilio Console, accept the AI features terms (Voice → Settings →
    Privacy & Security) and get a number. Calls cost money: $0.07 a minute for
-   Conversation Relay (December 2026) plus the call itself. A trial account
-   only takes calls from numbers you have verified with Twilio.
+   Conversation Relay (December 2026) plus the call itself. It needs an
+   upgraded account: free trials don't include Conversation Relay.
 3. Start a tunnel: `cloudflared tunnel --url http://127.0.0.1:8750`. It prints
    an `https://….trycloudflare.com` address, which changes each time it starts;
    a named tunnel keeps one address.
@@ -160,6 +161,13 @@ Setting it up, once:
    file tools can't read; the code is kept only as a hash.
 5. Paste what it prints into a TwiML Bin, and point your number's voice
    setting at the bin. `python -m flint.phone --twiml` shows it again.
+
+**Letting someone try him.** `python -m flint.phone --demo on` prints a demo
+code you can give to anyone. Keyed in from any phone, it opens a made-up owner,
+Sam, with three made-up projects, so they can hear what you hear without
+hearing anything about you. A demo can't see or change your memory, is never
+saved, forgets itself when they hang up, and counts as a guest call. Restart
+him and paste the new greeting into Twilio afterwards. `--demo off` ends it.
 
 His phone voice is James, an English butler from ElevenLabs. If Twilio turns
 him down (the call fails or is silent, with error 64101 or 64112 in the

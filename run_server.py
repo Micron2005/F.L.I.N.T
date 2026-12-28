@@ -81,7 +81,7 @@ from flint.contracts import Assignment
 from flint.core.flint import REPLY_SINK
 from flint.voice import kokoro_ready, piper_command, set_hearing_words, set_speaking_voice
 from flint.core.cat import CatError
-from flint.core import hands as hands_core, phone_talk
+from flint.core import hands as hands_core, phone_demo, phone_talk
 from flint.core.flint import Flint
 from flint.worker.runtime import WorkerRuntime
 from flint.worker.handlers.files import is_protected_path
@@ -494,17 +494,26 @@ class Bridge:
             self.default_project = self.flint.active_project
         return reply
 
-    async def phone_talk(self, said: str, history: list, owner: bool, on_sentence) -> str:
+    async def phone_talk(self, said: str, history: list, owner: bool, on_sentence,
+                         demo: phone_demo.MadeUpOwner | None = None) -> str:
         """A caller's turn. It waits its turn like any other conversation, and
         goes to phone_talk, never to converse(): a call can't act."""
         async with self._talk_lock:
             token = REPLY_SINK.set(_SentenceSink(on_sentence, asyncio.current_task()))
             try:
                 return await phone_talk.reply(
-                    self.flint, said, history, owner=owner,
-                    project_id=self.default_project, on_sentence=on_sentence)
+                    self.flint, said, history, owner=owner, on_sentence=on_sentence,
+                    project_id=demo.project_id if demo else self.default_project, demo=demo)
             finally:
                 REPLY_SINK.reset(token)
+
+    def phone_demo(self):
+        """For one call with the demo code: his ear, and a made-up owner's memory."""
+        demo = phone_demo.MadeUpOwner()
+
+        async def talk(said: str, history: list, _owner: bool, on_sentence) -> str:
+            return await self.phone_talk(said, history, True, on_sentence, demo)
+        return talk
 
     def phone_remember(self, said: str, heard: str, at: float) -> None:
         phone_talk.remember(self.flint, said, heard, at, self.default_project)
@@ -1604,7 +1613,8 @@ class _SentenceSink:
 
 
 async def open_phone_line(bridge: Bridge, port: int = phone.PORT) -> phone.PhoneLine | None:
-    line = phone.PhoneLine(phone.load_settings(), bridge.phone_talk, bridge.phone_remember)
+    line = phone.PhoneLine(phone.load_settings(), bridge.phone_talk, bridge.phone_remember,
+                           bridge.phone_demo)
     try:
         log.info("his phone line is open on 127.0.0.1:%d", await line.open(port))
         return line
